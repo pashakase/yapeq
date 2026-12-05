@@ -18,6 +18,7 @@ static double ticks;
 static AudioServerPlugInHostRef driverHost;
 static _Atomic Float32 volume = 1;
 static atomic_uint muted;
+static float currentGain = 1;
 
 static Float32 toDB(Float32 v) {
     return 40 * log10f(fmaxf(.01f, fminf(1, v)));
@@ -359,10 +360,13 @@ static OSStatus set(PROP, QUAL, UInt32 n, const void *data) {
     return 0;
 }
 
+static _Atomic UInt64 samples[CAP], tags[CAP];
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "64-bit atomics required");
 static OSStatus start(Driver d, ID id, UInt32 c) {
     pthread_mutex_lock(&lock);
     if (clients++ == 0) {
+        for (int i = 0; i < CAP; i++)
+            tags[i] = 0;
         epoch = mach_absolute_time();
         ++generation;
     }
@@ -399,8 +403,37 @@ static OSStatus boundary(Driver d, ID id, BLOCK) {
 }
 
 static OSStatus process(Driver d, ID id, ID stream, BLOCK, void *buf, void *aux) {
-    if (op == READ_OP)
-        memset(buf, 0, n * 8);
+    bool read = op == READ_OP;
+    if (!read && op != WRITE_OP)
+        return kAudioHardwareUnsupportedOperationError;
+    SInt64 t = read ? cycle->mInputTime.mSampleTime - DELAY : cycle->mOutputTime.mSampleTime;
+    bool enabled = active[read ? INPUT : OUTPUT];
+    float v = volume, gain = (muted || v == 0) ? 0 : v * v;
+    for (UInt32 i = 0; i < n; i++, t++) {
+        unsigned slot = (UInt64)t % CAP;
+        UInt64 bits = 0, tag = (UInt64)t + 1;
+        char *p = (char *)buf + 8 * i;
+        if (read) {
+            if (enabled && t >= 0 && tags[slot] == tag) {
+                bits = samples[slot];
+                if (tags[slot] != tag)
+                    bits = 0;
+            }
+            memcpy(p, &bits, 8);
+        } else {
+            currentGain += fminf(1.f / 240, fmaxf(-1.f / 240, gain - currentGain));
+            if (enabled) {
+                float frame[2];
+                memcpy(frame, p, 8);
+                frame[0] *= currentGain;
+                frame[1] *= currentGain;
+                memcpy(&bits, frame, 8);
+            }
+            tags[slot] = 0;
+            samples[slot] = bits;
+            tags[slot] = tag;
+        }
+    }
     return 0;
 }
 
