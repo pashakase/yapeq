@@ -2,6 +2,7 @@
 #include <stdint.h>
 int connectEQ(void);
 void disconnectEQ(void);
+int updateEQ(const int32_t *values);
 int refreshOutputs(void);
 uint32_t outputID(unsigned index);
 const char *outputName(uint32_t id);

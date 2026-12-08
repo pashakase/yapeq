@@ -1,6 +1,14 @@
 #include "monitor.h"
 #include "common.h"
 #include "audio.h"
+int updateEQ(const int32_t *values) {
+    if (ready)
+        return 0;
+    pending = design(values, values[5]);
+    ready = true;
+    return 1;
+}
+
 static AudioUnit unit;
 static AudioDeviceIOProcID io;
 static AudioDeviceID original, *outputs;
@@ -40,6 +48,7 @@ static OSStatus setDefault(AudioDeviceID id) {
 static void resetQueue(void) {
     tail = head;
     primed = false;
+    memset(eq.z, 0, sizeof eq.z);
 }
 
 int selectOutput(uint32_t id) {
@@ -104,6 +113,7 @@ int selectOutput(uint32_t id) {
 int connectEQ(void) {
     if (refreshOutputs() < 0 || !source)
         return 2;
+    eq.now = target = design((int[5]){0}, -6);
     if (READ(kAudioObjectSystemObject, route.mSelector, original))
         original = 0;
     if (!physicalOutput(original))

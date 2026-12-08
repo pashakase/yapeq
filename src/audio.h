@@ -1,11 +1,14 @@
 #pragma once
-#include "common.h"
+#include "eq.h"
 #include <AudioUnit/AudioUnit.h>
 #include <stdio.h>
 #include <stdlib.h>
 enum { CAPACITY = 32768, PREFILL = 2048 };
 static float fifo[CAPACITY][2];
 static atomic_uint head, tail;
+static Settings pending, target;
+static atomic_bool ready;
+static EQ eq;
 static OSStatus capture(AudioDeviceID device, const AudioTimeStamp *now, const AudioBufferList *in,
                         const AudioTimeStamp *it, AudioBufferList *out, const AudioTimeStamp *ot,
                         void *ctx) {
@@ -38,6 +41,11 @@ static OSStatus play(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
     for (unsigned i = 0; i < n; i++)
         memcpy(p + 2 * i, fifo[(r + i) % CAPACITY], 8);
     tail = r + n;
+    if (ready) {
+        target = pending;
+        ready = false;
+    }
+    equalize(&eq, &target, p, n);
     return 0;
 }
 
