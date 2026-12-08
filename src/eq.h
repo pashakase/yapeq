@@ -31,7 +31,13 @@ static void equalize(EQ *eq, const Settings *target, float *audio, unsigned fram
         double x[2] = {audio[2 * n] * eq->now.gain, audio[2 * n + 1] * eq->now.gain};
         for (int i = 0; i < BANDS; i++) {
             Coeff *f = &eq->now.f[i];
-            *f = target->f[i];
+#define SMOOTH(k) f->k += .002 * (target->f[i].k - f->k)
+            SMOOTH(b0);
+            SMOOTH(b1);
+            SMOOTH(b2);
+            SMOOTH(a1);
+            SMOOTH(a2);
+#undef SMOOTH
             for (int c = 0; c < 2; c++) {
                 double *z = eq->z[c][i];
                 double y = f->b0 * x[c] + z[0];
