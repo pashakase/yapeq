@@ -26,6 +26,8 @@ static OSStatus capture(AudioDeviceID device, const AudioTimeStamp *now, const A
     return 0;
 }
 
+static _Atomic float outputGain = 1;
+static float smoothGain = 1;
 static bool primed;
 static OSStatus play(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                      UInt32 bus, UInt32 n, AudioBufferList *out) {
@@ -46,6 +48,14 @@ static OSStatus play(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
         ready = false;
     }
     equalize(&eq, &target, p, n);
+    float gain = outputGain;
+    if (gain != 1 || smoothGain != 1) {
+        for (unsigned i = 0; i < n; i++) {
+            smoothGain += fminf(1.f / 240, fmaxf(-1.f / 240, gain - smoothGain));
+            p[2 * i] *= smoothGain;
+            p[2 * i + 1] *= smoothGain;
+        }
+    }
     return 0;
 }
 
@@ -138,3 +148,5 @@ static OSStatus createOutput(AudioDeviceID device, AURenderCallback render, Audi
         *out = u;
     return err;
 }
+
+#include "volume.h"

@@ -14,7 +14,7 @@ $(CONTENTS)/MacOS/WaveEQ: src/driver.c src/common.h src/Info.plist Makefile
 	codesign --force -s - build/WaveEQ.driver
 	codesign --verify build/WaveEQ.driver
 
-build/monitor.o: src/monitor.c src/monitor.h src/audio.h src/eq.h src/common.h
+build/monitor.o: src/monitor.c src/monitor.h src/audio.h src/volume.h src/eq.h src/common.h
 	mkdir -p build
 	clang $(CFLAGS) -c src/monitor.c -o $@
 

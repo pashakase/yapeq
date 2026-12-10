@@ -89,6 +89,8 @@ int selectOutput(uint32_t id) {
         unit = NULL;
         sink = 0;
     }
+    detachVolume();
+    attachVolume(id);
     resetQueue();
     err = AudioOutputUnitStart(next);
     if (!err)
@@ -96,6 +98,9 @@ int selectOutput(uint32_t id) {
     if (err) {
         AudioOutputUnitStop(next);
         AudioComponentInstanceDispose(next);
+        detachVolume();
+        if (unit)
+            attachVolume(sink);
         if (unit && AudioOutputUnitStart(unit)) {
             AudioComponentInstanceDispose(unit);
             unit = NULL;
@@ -143,8 +148,27 @@ void disconnectEQ(void) {
         AudioDeviceDestroyIOProcID(source, io);
         io = NULL;
     }
+    detachVolume();
     free(outputs);
     outputs = NULL;
     outputCount = 0;
     sink = 0;
+}
+
+int volumePercent(void) {
+    syncLevel();
+    Float32 level = 0;
+    UInt32 mute = 0;
+    if (readProp(source, kAudioDevicePropertyVolumeScalar, OUTPUT_SCOPE, &level, sizeof level))
+        return -1;
+    readProp(source, kAudioDevicePropertyMute, OUTPUT_SCOPE, &mute, sizeof mute);
+    return mute ? 0 : (int)lroundf(level * 100);
+}
+
+int changeVolume(int percent) {
+    OutputLevel level = {fminf(1, fmaxf(0, percent / 100.f)), 0};
+    OSStatus err = putLevel(source, level);
+    if (!err)
+        syncLevel();
+    return err;
 }

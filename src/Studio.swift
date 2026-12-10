@@ -2,6 +2,7 @@ import AppKit
 
 let width = 1120, height = 396
 let mint = NSColor(srgbRed: 0.31, green: 0.94, blue: 0.8, alpha: 1)
+let violet = NSColor(srgbRed: 0.72, green: 0.63, blue: 1, alpha: 1)
 let dim = NSColor(white: 0.68, alpha: 1)
 
 func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: NSColor, _ r: Double = 0) {
@@ -26,6 +27,7 @@ func label(
 
 final class Panel {
     var values: [Int32] = [0, 0, 0, 0, 0, -6]
+    var volume = Int(volumePercent())
 
     func image() -> CGImage {
         let ctx = CGContext(
@@ -60,6 +62,13 @@ final class Panel {
             let value = values[i] == 0 ? "0 дБ" : String(format: "%+d дБ", values[i])
             label(value, center, 44, 18, mint, true, true)
         }
+        box(832, 28, 256, 258, card, 18)
+        label("Громкость", 960, 243, 21, .white, true, true)
+        let y = 83 + Double(max(0, volume)) * 1.36
+        box(951, 83, 18, 136, grid, 9)
+        box(951, 83, 18, y - 83, violet, 9)
+        box(917, y - 10, 86, 20, violet, 10)
+        label(volume < 0 ? "Недоступно" : "\(volume) %", 960, 40, 22, violet, true, true)
         return ctx.makeImage()!
     }
 }
@@ -70,6 +79,7 @@ final class Screen: NSView, NSMenuDelegate {
     var settingsChanged = false
     let outputMenu = NSPopUpButton(frame: NSRect(x: 696, y: 325, width: 390, height: 38))
     private var devices = [UInt32]()
+    private var nextVolumeRead = Date.distantPast
     func setupMenu() {
         outputMenu.autoenablesItems = false
         outputMenu.controlSize = .large
@@ -127,6 +137,15 @@ final class Screen: NSView, NSMenuDelegate {
     }
 
     func tick() {
+        if drag != 5 && Date() >= nextVolumeRead {
+            nextVolumeRead = Date().addingTimeInterval(0.1)
+            let level = Int(volumePercent())
+            if level != panel.volume {
+                panel.volume = level
+                picture = panel.image()
+                needsDisplay = true
+            }
+        }
         if currentOutput() == 0 {
             if settingsChanged {
                 picture = panel.image()
@@ -139,7 +158,9 @@ final class Screen: NSView, NSMenuDelegate {
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if (32..<832).contains(p.x) && (80...216).contains(p.y) {
+        if (832...1088).contains(p.x) && (73...229).contains(p.y) {
+            drag = 5
+        } else if (32..<832).contains(p.x) && (80...216).contains(p.y) {
             drag = Int((p.x - 32) / 160)
         } else {
             return
@@ -150,8 +171,13 @@ final class Screen: NSView, NSMenuDelegate {
     override func mouseDragged(with event: NSEvent) {
         guard let i = drag else { return }
         let y = convert(event.locationInWindow, from: nil).y
+        if i == 5 {
+            let level = Int(max(0, min(100, (y - 83) / 1.36)).rounded())
+            if changeVolume(Int32(level)) == 0 { panel.volume = level }
+        } else {
             panel.values[i] = Int32(max(-12, min(12, (y - 148) / 5)).rounded())
             settingsChanged = true
+        }
         picture = panel.image()
         needsDisplay = true
     }

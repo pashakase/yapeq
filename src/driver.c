@@ -408,7 +408,7 @@ static OSStatus process(Driver d, ID id, ID stream, BLOCK, void *buf, void *aux)
         return kAudioHardwareUnsupportedOperationError;
     SInt64 t = read ? cycle->mInputTime.mSampleTime - DELAY : cycle->mOutputTime.mSampleTime;
     bool enabled = active[read ? INPUT : OUTPUT];
-    float v = volume, gain = (muted || v == 0) ? 0 : v * v;
+    float v = volume, gain = (muted || v == 0) ? 0 : 1;
     for (UInt32 i = 0; i < n; i++, t++) {
         unsigned slot = (UInt64)t % CAP;
         UInt64 bits = 0, tag = (UInt64)t + 1;
