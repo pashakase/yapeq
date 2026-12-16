@@ -1,6 +1,7 @@
 import AppKit
+import Accelerate
 
-let width = 1120, height = 396
+let width = 1120, height = 700, block = 1920
 let mint = NSColor(srgbRed: 0.31, green: 0.94, blue: 0.8, alpha: 1)
 let violet = NSColor(srgbRed: 0.72, green: 0.63, blue: 1, alpha: 1)
 let dim = NSColor(white: 0.68, alpha: 1)
@@ -25,11 +26,46 @@ func label(
         withAttributes: a)
 }
 
+final class Spectrum {
+    var history = [Float](repeating: 0, count: 4096)
+    var level = [Double](repeating: 0, count: 108)
+    let fft = vDSP.FFT(log2n: 12, radix: .radix2, ofType: DSPSplitComplex.self)!
+    let window = vDSP.window(
+        ofType: Float.self, usingSequence: .hanningNormalized, count: 4096, isHalfWindow: false)
+
+    func feed(_ s: [Float], _ offset: Int) {
+        history.removeFirst(block)
+        for i in 0..<block { history.append((s[4 * i + offset] + s[4 * i + offset + 1]) * 0.5) }
+        let a = vDSP.multiply(history, window)
+        var r = [Float](repeating: 0, count: 2048), im = r
+        for i in 0..<2048 { r[i] = a[2 * i]; im[i] = a[2 * i + 1] }
+        r.withUnsafeMutableBufferPointer { rp in
+            im.withUnsafeMutableBufferPointer { ip in
+                var z = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
+                fft.forward(input: z, output: &z)
+            }
+        }
+        func bin(_ j: Int) -> Int {
+            Int((30 * pow(666.667, Double(j) / 108) * 4096 / 48000).rounded())
+        }
+        for j in level.indices {
+            let lo = bin(j), hi = max(lo + 1, bin(j + 1))
+            var peak: Float = 0
+            for k in lo..<hi { peak = max(peak, r[k] * r[k] + im[k] * im[k]) }
+            let db = 10 * log10(Double(peak) + 1e-12) - 20 * log10(4096.0)
+            level[j] = max(level[j] - 0.045, min(1, max(0, (db + 84) / 84)))
+        }
+    }
+}
+
 final class Panel {
     var values: [Int32] = [0, 0, 0, 0, 0, -6]
+    let before = Spectrum(), after = Spectrum()
     var volume = Int(volumePercent())
 
-    func image() -> CGImage {
+    func image(_ samples: [Float]) -> CGImage {
+        before.feed(samples, 0)
+        after.feed(samples, 2)
         let ctx = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
@@ -37,15 +73,34 @@ final class Panel {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
         defer { NSGraphicsContext.restoreGraphicsState() }
-        box(0, 0, 1120, 396, NSColor(srgbRed: 0.045, green: 0.056, blue: 0.09, alpha: 1))
+        box(0, 0, 1120, 700, NSColor(srgbRed: 0.045, green: 0.056, blue: 0.09, alpha: 1))
         let card = NSColor(srgbRed: 0.087, green: 0.105, blue: 0.15, alpha: 1)
         let grid = NSColor(white: 1, alpha: 0.105)
         for i in 0..<5 {
             let h = [12, 24, 38, 26, 16][i]
-            box(36 + Double(i) * 7, 346 - Double(h) / 2, 4, Double(h), mint, 2)
+            box(36 + Double(i) * 7, 650 - Double(h) / 2, 4, Double(h), mint, 2)
         }
-        label("WaveEQ", 84, 328, 29, .white, true)
-        label("Выход", 621, 334, 17, dim)
+        label("WaveEQ", 84, 632, 29, .white, true)
+        label("Выход", 621, 638, 17, dim)
+        box(32, 306, 1056, 293, card, 20)
+        label("Спектр", 56, 551, 22, .white, true)
+        label("●   До EQ", 802, 554, 15, violet, true)
+        label("●   После EQ", 929, 554, 15, mint, true)
+        for j in 0...4 {
+            let y = 357 + Double(j) * 43
+            box(101, y, 957, 1, grid)
+            label(j == 4 ? "0 дБ" : "−\((4-j)*21)", 54, y - 8, 13, dim)
+        }
+        for f in [30, 80, 250, 1000, 4000, 12000, 20000] {
+            let x = 101 + 957 * log(Double(f) / 30) / log(666.667)
+            label(f >= 1000 ? "\(f/1000) к" : "\(f)", x, 324, 13, dim, false, true)
+        }
+        for i in 0..<108 {
+            let x = 101 + Double(i) * 8.86
+            let a = before.level[i] * 172, b = after.level[i] * 172
+            box(x, 357, 6.6, b, mint, 2)
+            box(x, 357 + a, 6.6, 2.5, violet, 1)
+        }
         let bands = ["Бас", "Теплота", "Вокал", "Чёткость", "Воздух"]
         let frequencies = ["80 Гц", "250 Гц", "1 кГц", "4 кГц", "12 кГц"]
         for i in 0..<5 {
@@ -77,7 +132,7 @@ final class Screen: NSView, NSMenuDelegate {
     let panel = Panel()
     var picture: CGImage?
     var settingsChanged = false
-    let outputMenu = NSPopUpButton(frame: NSRect(x: 696, y: 325, width: 390, height: 38))
+    let outputMenu = NSPopUpButton(frame: NSRect(x: 696, y: 629, width: 390, height: 38))
     private var devices = [UInt32]()
     private var nextVolumeRead = Date.distantPast
     func setupMenu() {
@@ -90,7 +145,7 @@ final class Screen: NSView, NSMenuDelegate {
         outputMenu.setAccessibilityLabel("Устройство вывода")
         addSubview(outputMenu)
         refreshMenu()
-        picture = panel.image()
+        picture = panel.image(buffer)
     }
 
     private func refreshMenu() {
@@ -122,6 +177,7 @@ final class Screen: NSView, NSMenuDelegate {
         guard devices.indices.contains(index) else { return }
         let result = selectOutput(devices[index])
         refreshMenu()
+        filled = 0
         if result != 0 {
             let alert = NSAlert()
             alert.messageText = "Не удалось переключить выход"
@@ -130,6 +186,8 @@ final class Screen: NSView, NSMenuDelegate {
         }
     }
 
+    var buffer = [Float](repeating: 0, count: block * 4)
+    var filled = 0
     var drag: Int?
 
     override func draw(_ dirtyRect: NSRect) {
@@ -142,18 +200,29 @@ final class Screen: NSView, NSMenuDelegate {
             let level = Int(volumePercent())
             if level != panel.volume {
                 panel.volume = level
-                picture = panel.image()
+                picture = panel.image(buffer)
                 needsDisplay = true
             }
         }
         if currentOutput() == 0 {
             if settingsChanged {
-                picture = panel.image()
+                picture = panel.image(buffer)
                 needsDisplay = true
             }
             return
         }
         if settingsChanged && updateEQ(panel.values) != 0 { settingsChanged = false }
+        for _ in 0..<8 {
+            let count = buffer.withUnsafeMutableBufferPointer {
+                pull($0.baseAddress! + 4 * filled, UInt32(block - filled))
+            }
+            filled += Int(count)
+            if filled < block { break }
+            filled = 0
+            let pic = panel.image(buffer)
+            picture = pic
+            needsDisplay = true
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -178,7 +247,7 @@ final class Screen: NSView, NSMenuDelegate {
             panel.values[i] = Int32(max(-12, min(12, (y - 148) / 5)).rounded())
             settingsChanged = true
         }
-        picture = panel.image()
+        picture = panel.image(buffer)
         needsDisplay = true
     }
 
