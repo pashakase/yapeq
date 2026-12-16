@@ -47,6 +47,7 @@ static OSStatus play(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
         target = pending;
         ready = false;
     }
+    monitorInput(p, n);
     equalize(&eq, &target, p, n);
     float gain = outputGain;
     if (gain != 1 || smoothGain != 1) {
@@ -56,6 +57,7 @@ static OSStatus play(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
             p[2 * i + 1] *= smoothGain;
         }
     }
+    monitorOutput(p, n);
     return 0;
 }
 

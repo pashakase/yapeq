@@ -1,6 +1,39 @@
 #include "monitor.h"
 #include "common.h"
+enum { COUNT = 131072 };
+static float tap[COUNT][4];
+static atomic_uint written, consumed;
+static _Bool acceptBlock;
+static void monitorInput(float *p, unsigned n) {
+    unsigned w = written;
+    acceptBlock = n <= COUNT - (w - consumed);
+    if (!acceptBlock)
+        return;
+    for (unsigned i = 0; i < n; i++)
+        memcpy(tap[(w + i) % COUNT], p + 2 * i, 8);
+}
+
+static void monitorOutput(float *p, unsigned n);
 #include "audio.h"
+static void monitorOutput(float *p, unsigned n) {
+    unsigned w = written;
+    if (!acceptBlock)
+        return;
+    for (unsigned i = 0; i < n; i++)
+        memcpy(tap[(w + i) % COUNT] + 2, p + 2 * i, 8);
+    written = w + n;
+}
+
+unsigned pull(float *p, unsigned limit) {
+    unsigned r = consumed, n = written - r;
+    if (n > limit)
+        n = limit;
+    for (unsigned i = 0; i < n; i++)
+        memcpy(p + 4 * i, tap[(r + i) % COUNT], 16);
+    consumed = r + n;
+    return n;
+}
+
 int updateEQ(const int32_t *values) {
     if (ready)
         return 0;
@@ -48,6 +81,7 @@ static OSStatus setDefault(AudioDeviceID id) {
 static void resetQueue(void) {
     tail = head;
     primed = false;
+    consumed = written;
     memset(eq.z, 0, sizeof eq.z);
 }
 

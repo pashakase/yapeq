@@ -3,6 +3,7 @@
 int connectEQ(void);
 void disconnectEQ(void);
 int updateEQ(const int32_t *values);
+unsigned pull(float *buffer, unsigned frames);
 int refreshOutputs(void);
 uint32_t outputID(unsigned index);
 const char *outputName(uint32_t id);
