@@ -135,7 +135,16 @@ final class Screen: NSView, NSMenuDelegate {
     let outputMenu = NSPopUpButton(frame: NSRect(x: 696, y: 629, width: 390, height: 38))
     private var devices = [UInt32]()
     private var nextVolumeRead = Date.distantPast
+    private var nextRefresh = Date.distantPast
+
+    private var menuOpen = false
+
+    func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+
+    func menuDidClose(_ menu: NSMenu) { menuOpen = false }
+
     func setupMenu() {
+        outputMenu.menu?.delegate = self
         outputMenu.autoenablesItems = false
         outputMenu.controlSize = .large
         outputMenu.font = .systemFont(ofSize: 16)
@@ -149,6 +158,7 @@ final class Screen: NSView, NSMenuDelegate {
     }
 
     private func refreshMenu() {
+        nextRefresh = Date().addingTimeInterval(1)
         let count = refreshOutputs()
         guard count >= 0 else { return }
         let ids = (0..<Int(count)).map { outputID(UInt32($0)) }
@@ -195,6 +205,7 @@ final class Screen: NSView, NSMenuDelegate {
     }
 
     func tick() {
+        if Date() >= nextRefresh && !menuOpen { refreshMenu() }
         if drag != 5 && Date() >= nextVolumeRead {
             nextVolumeRead = Date().addingTimeInterval(0.1)
             let level = Int(volumePercent())
